@@ -36,6 +36,36 @@ function wrapText(
   }
 }
 
+export interface CanvasFontPalette {
+  serif: string;
+  display: string;
+  tech: string;
+  mono: string;
+}
+
+function readCssFontVar(varName: string, fallback: string): string {
+  if (typeof document === "undefined") return fallback;
+  const val = getComputedStyle(document.documentElement)
+    .getPropertyValue(varName)
+    .trim();
+  return val ? `${val}, ${fallback}` : fallback;
+}
+
+export function resolveCanvasFonts(): CanvasFontPalette {
+  return {
+    serif: readCssFontVar("--font-fraunces", "Georgia, 'Times New Roman', serif"),
+    display: readCssFontVar(
+      "--font-montserrat",
+      "system-ui, -apple-system, sans-serif"
+    ),
+    tech: readCssFontVar(
+      "--font-space-grotesk",
+      "system-ui, -apple-system, sans-serif"
+    ),
+    mono: readCssFontVar("--font-geist-mono", "ui-monospace, monospace"),
+  };
+}
+
 function hash2d(x: number, y: number): number {
   const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
   return n - Math.floor(n);
@@ -57,6 +87,43 @@ function smoothNoise2d(x: number, y: number, period: number): number {
   const c = hash2d(x0, y1);
   const d = hash2d(x1, y1);
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+
+export function fbm2d(x: number, y: number, basePeriod: number): number {
+  let sum = 0;
+  let amp = 0.52;
+  let freq = 1;
+  let norm = 0;
+  for (let o = 0; o < 4; o++) {
+    sum +=
+      smoothNoise2d(x * freq, y * freq, Math.max(1, Math.round(basePeriod * freq))) *
+      amp;
+    norm += amp;
+    amp *= 0.5;
+    freq *= 2;
+  }
+  return sum / norm;
+}
+
+function drawRivets(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  inset: number,
+  color: string
+) {
+  ctx.fillStyle = color;
+  const pts: [number, number][] = [
+    [inset, inset],
+    [w - inset, inset],
+    [inset, h - inset],
+    [w - inset, h - inset],
+  ];
+  for (const [rx, ry] of pts) {
+    ctx.beginPath();
+    ctx.arc(rx, ry, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
 function makeCanvasTexture(
@@ -260,11 +327,156 @@ export function createCertAtlasTexture(
   return { texture, cols, rows };
 }
 
+export type MarqueeTheme =
+  | "cafe"
+  | "bistro"
+  | "tech"
+  | "academy"
+  | "contact"
+  | "park";
+
+export function drawStyledMarqueeCell(
+  ctx: CanvasRenderingContext2D,
+  options: {
+    title: string;
+    subtitle: string;
+    accentColor: string;
+    bgColor?: string;
+    theme?: MarqueeTheme;
+  }
+) {
+  const fonts = resolveCanvasFonts();
+  const theme = options.theme ?? "tech";
+  const w = 512;
+  const h = 128;
+
+  // 1. Base substrate fill
+  if (theme === "park") {
+    const woodGrad = ctx.createLinearGradient(0, 0, 0, h);
+    woodGrad.addColorStop(0, "#FAF0DC");
+    woodGrad.addColorStop(0.5, "#F3E3C3");
+    woodGrad.addColorStop(1, "#E7D1A7");
+    ctx.fillStyle = woodGrad;
+  } else if (theme === "academy") {
+    const brassGrad = ctx.createLinearGradient(0, 0, w, h);
+    brassGrad.addColorStop(0, "#FFFBEB");
+    brassGrad.addColorStop(0.5, "#FEF3C7");
+    brassGrad.addColorStop(1, "#FDE68A");
+    ctx.fillStyle = brassGrad;
+  } else if (theme === "tech") {
+    const techGrad = ctx.createLinearGradient(0, 0, 0, h);
+    techGrad.addColorStop(0, "#0F172A");
+    techGrad.addColorStop(1, "#16243E");
+    ctx.fillStyle = techGrad;
+  } else {
+    ctx.fillStyle = options.bgColor ?? "#FFFDF7";
+  }
+  ctx.beginPath();
+  ctx.roundRect(4, 4, w - 8, h - 8, 18);
+  ctx.fill();
+
+  // 2. Material micro-texture
+  if (theme === "park") {
+    ctx.fillStyle = "rgba(120, 68, 24, 0.08)";
+    for (let y = 12; y < h - 12; y += 9) {
+      ctx.fillRect(10, y, w - 20, 2);
+    }
+  } else if (theme === "tech") {
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.09)";
+    ctx.lineWidth = 1;
+    for (let gx = 24; gx < w - 12; gx += 28) {
+      ctx.beginPath();
+      ctx.moveTo(gx, 10);
+      ctx.lineTo(gx, h - 10);
+      ctx.stroke();
+    }
+  } else if (theme === "cafe" || theme === "bistro") {
+    for (let i = 0; i < 110; i++) {
+      const px = 14 + ((i * 47) % (w - 28));
+      const py = 12 + ((i * 29) % (h - 24));
+      ctx.fillStyle = "rgba(180, 140, 100, 0.07)";
+      ctx.fillRect(px, py, 2, 2);
+    }
+  }
+
+  // 3. Outer & inner ornamental frame
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = options.accentColor;
+  ctx.beginPath();
+  ctx.roundRect(5, 5, w - 10, h - 10, 18);
+  ctx.stroke();
+
+  if (theme === "cafe" || theme === "bistro" || theme === "academy" || theme === "park") {
+    ctx.lineWidth = 2;
+    ctx.strokeStyle =
+      theme === "academy"
+        ? "rgba(180, 83, 9, 0.48)"
+        : theme === "park"
+          ? "rgba(120, 53, 15, 0.35)"
+          : "rgba(15, 23, 42, 0.14)";
+    ctx.beginPath();
+    ctx.roundRect(14, 14, w - 28, h - 28, 12);
+    ctx.stroke();
+  }
+
+  // Left accent crest / bar
+  ctx.fillStyle = options.accentColor;
+  ctx.beginPath();
+  ctx.roundRect(18, 20, 18, h - 40, 8);
+  ctx.fill();
+
+  drawRivets(
+    ctx,
+    w,
+    h,
+    20,
+    theme === "tech" ? "rgba(56, 189, 248, 0.65)" : "rgba(120, 113, 108, 0.35)"
+  );
+
+  // 4. Typography selection by district personality
+  const titleFont =
+    theme === "cafe" || theme === "bistro" || theme === "academy" || theme === "park"
+      ? fonts.serif
+      : theme === "tech"
+        ? fonts.tech
+        : fonts.display;
+  const subFont = theme === "tech" ? fonts.mono : fonts.tech;
+
+  let fontSize = 37;
+  while (fontSize >= 20) {
+    ctx.font = `900 ${fontSize}px ${titleFont}`;
+    if (ctx.measureText(options.title).width <= 420) break;
+    fontSize -= 2;
+  }
+
+  // Soft extruded shadow + main ink
+  ctx.fillStyle =
+    theme === "tech" ? "rgba(2, 6, 23, 0.85)" : "rgba(15, 23, 42, 0.14)";
+  ctx.fillText(options.title, 52, 63);
+  ctx.fillStyle = theme === "tech" ? "#F8FAFC" : "#111827";
+  ctx.fillText(options.title, 50, 61);
+
+  // Thin rule between title & subtitle
+  ctx.fillStyle =
+    theme === "tech" ? "rgba(56, 189, 248, 0.45)" : `${options.accentColor}44`;
+  ctx.fillRect(50, 72, 340, 2);
+
+  let subSize = 18;
+  while (subSize >= 13) {
+    ctx.font = `700 ${subSize}px ${subFont}`;
+    if (ctx.measureText(options.subtitle).width <= 420) break;
+    subSize -= 1;
+  }
+  ctx.fillStyle = theme === "tech" ? "#7DD3FC" : "#475569";
+  ctx.fillText(options.subtitle, 50, 99);
+}
+
 export function createFacadeMarqueeTexture(options: {
   title: string;
   subtitle: string;
   accentColor: string;
   bgColor?: string;
+  theme?: MarqueeTheme;
 }): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = 512;
@@ -272,43 +484,54 @@ export function createFacadeMarqueeTexture(options: {
   const ctx = canvas.getContext("2d");
 
   if (ctx) {
-    const bg = options.bgColor ?? "#FFFDF7";
-    ctx.fillStyle = bg;
-    ctx.beginPath();
-    ctx.roundRect(4, 4, canvas.width - 8, canvas.height - 8, 20);
-    ctx.fill();
-
-    // Molded ABS frame border + specular top bar
-    ctx.lineWidth = 8;
-    ctx.strokeStyle = options.accentColor;
-    ctx.stroke();
-
-    ctx.fillStyle = options.accentColor;
-    ctx.beginPath();
-    ctx.roundRect(14, 14, 24, canvas.height - 28, 10);
-    ctx.fill();
-
-    // Auto-size title so there is ZERO "..." truncation
-    let fontSize = 36;
-    ctx.fillStyle = "#0F172A";
-    while (fontSize >= 20) {
-      ctx.font = `900 ${fontSize}px system-ui, -apple-system, sans-serif`;
-      if (ctx.measureText(options.title).width <= 430) break;
-      fontSize -= 2;
-    }
-    ctx.fillText(options.title, 54, 62);
-
-    ctx.fillStyle = "#475569";
-    let subSize = 20;
-    while (subSize >= 14) {
-      ctx.font = `700 ${subSize}px monospace`;
-      if (ctx.measureText(options.subtitle).width <= 430) break;
-      subSize -= 1;
-    }
-    ctx.fillText(options.subtitle, 54, 98);
+    drawStyledMarqueeCell(ctx, options);
   }
 
   return makeCanvasTexture(canvas, { srgb: true });
+}
+
+export function drawStyledFingerBlade(
+  ctx: CanvasRenderingContext2D,
+  options: { label: string; accentColor: string; isPark?: boolean }
+) {
+  const fonts = resolveCanvasFonts();
+  const w = 256;
+  const h = 64;
+  const isPark = Boolean(options.isPark);
+
+  if (isPark) {
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, "#FAF0DC");
+    grad.addColorStop(1, "#ECD9B4");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "rgba(120, 68, 24, 0.09)";
+    for (let y = 10; y < h; y += 11) {
+      ctx.fillRect(0, y, w, 2);
+    }
+  } else {
+    ctx.fillStyle = "#FFFDF9";
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  ctx.fillStyle = options.accentColor;
+  ctx.fillRect(0, 0, 14, h);
+  ctx.strokeStyle = isPark ? "#78350F" : options.accentColor;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, w - 4, h - 4);
+
+  const fontFamily = isPark ? fonts.serif : fonts.tech;
+  let size = 22;
+  while (size >= 14) {
+    ctx.font = `800 ${size}px ${fontFamily}`;
+    if (ctx.measureText(options.label).width <= 212) break;
+    size -= 1;
+  }
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
+  ctx.fillText(options.label, 25, h / 2 + 2);
+  ctx.fillStyle = isPark ? "#291808" : "#0F172A";
+  ctx.fillText(options.label, 24, h / 2 + 1);
 }
 
 export function createStandBoardTexture(options: {
@@ -318,6 +541,7 @@ export function createStandBoardTexture(options: {
   accentColor: string;
   promptText?: string;
   variant?: "wood" | "abs" | "chalk" | "brass";
+  fontStyle?: "editorial" | "tech" | "park" | "academy";
 }): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = 512;
@@ -325,55 +549,122 @@ export function createStandBoardTexture(options: {
   const ctx = canvas.getContext("2d");
 
   if (ctx) {
+    const fonts = resolveCanvasFonts();
     const variant = options.variant ?? "abs";
+    const fontStyle =
+      options.fontStyle ??
+      (variant === "chalk"
+        ? "editorial"
+        : variant === "brass"
+          ? "academy"
+          : variant === "wood"
+            ? "park"
+            : "tech");
     const isDark = variant === "chalk";
     const isBrass = variant === "brass";
     const isWood = variant === "wood";
 
-    ctx.fillStyle = isDark
-      ? "#1E293B"
-      : isBrass
-        ? "#FFF7DF"
-        : isWood
-          ? "#FAF3E4"
-          : "#FFFFFF";
+    if (isDark) {
+      const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      grad.addColorStop(0, "#1C2434");
+      grad.addColorStop(1, "#131924");
+      ctx.fillStyle = grad;
+    } else if (isBrass) {
+      const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+      grad.addColorStop(0, "#FFFDF2");
+      grad.addColorStop(0.5, "#FEF7DA");
+      grad.addColorStop(1, "#FDE8B0");
+      ctx.fillStyle = grad;
+    } else if (isWood) {
+      const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      grad.addColorStop(0, "#FBF2DF");
+      grad.addColorStop(1, "#EEDBB7");
+      ctx.fillStyle = grad;
+    } else {
+      ctx.fillStyle = "#FFFFFF";
+    }
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Physical texture grain
+    if (isWood) {
+      ctx.fillStyle = "rgba(120, 68, 24, 0.065)";
+      for (let y = 78; y < canvas.height - 16; y += 14) {
+        ctx.fillRect(10, y, canvas.width - 20, 2);
+      }
+    } else if (isDark) {
+      for (let i = 0; i < 160; i++) {
+        const px = 12 + ((i * 53) % (canvas.width - 24));
+        const py = 74 + ((i * 37) % (canvas.height - 90));
+        ctx.fillStyle = "rgba(255, 255, 255, 0.045)";
+        ctx.fillRect(px, py, 2, 2);
+      }
+    } else if (fontStyle === "tech") {
+      ctx.strokeStyle = "rgba(2, 132, 199, 0.06)";
+      ctx.lineWidth = 1;
+      for (let gx = 28; gx < canvas.width - 14; gx += 32) {
+        ctx.beginPath();
+        ctx.moveTo(gx, 72);
+        ctx.lineTo(gx, canvas.height - 14);
+        ctx.stroke();
+      }
+    }
 
     // Header band
     ctx.fillStyle = options.accentColor;
     ctx.fillRect(0, 0, canvas.width, 70);
-    ctx.fillStyle = "rgba(255,255,255,0.18)";
-    ctx.fillRect(0, 0, canvas.width, 14);
+    ctx.fillStyle = "rgba(255,255,255,0.20)";
+    ctx.fillRect(0, 0, canvas.width, 13);
 
-    // Outer molded border
+    // Outer molded border + subtle inner fillet
     ctx.strokeStyle = isBrass ? "#B45309" : isWood ? "#78350F" : options.accentColor;
     ctx.lineWidth = 10;
     ctx.strokeRect(5, 5, canvas.width - 10, canvas.height - 10);
+    ctx.strokeStyle = isDark
+      ? "rgba(255, 255, 255, 0.14)"
+      : "rgba(15, 23, 42, 0.10)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(16, 78, canvas.width - 32, canvas.height - 94);
+
+    drawRivets(
+      ctx,
+      canvas.width,
+      canvas.height,
+      20,
+      isBrass ? "rgba(180, 83, 9, 0.55)" : "rgba(255, 255, 255, 0.55)"
+    );
 
     // Header badge
     ctx.fillStyle = "#FFFFFF";
-    ctx.font = "800 22px monospace";
-    ctx.fillText(options.badge.toUpperCase(), 24, 46);
+    ctx.font = `800 21px ${fonts.mono}`;
+    ctx.fillText(options.badge.toUpperCase(), 32, 45);
 
-    // Title
-    ctx.fillStyle = isDark ? "#F8FAFC" : "#0F172A";
+    const titleFamily =
+      fontStyle === "editorial" || fontStyle === "academy" || fontStyle === "park"
+        ? fonts.serif
+        : fonts.display;
+    const subFamily = fontStyle === "tech" ? fonts.tech : fonts.display;
+
+    // Title with soft drop shadow
     let titleSize = 31;
-    ctx.font = `800 ${titleSize}px system-ui, -apple-system, sans-serif`;
-    while (titleSize > 22 && ctx.measureText(options.title).width > 455 * 1.8) {
+    ctx.font = `800 ${titleSize}px ${titleFamily}`;
+    while (titleSize > 22 && ctx.measureText(options.title).width > 445 * 1.8) {
       titleSize -= 2;
-      ctx.font = `800 ${titleSize}px system-ui, -apple-system, sans-serif`;
+      ctx.font = `800 ${titleSize}px ${titleFamily}`;
     }
-    wrapText(ctx, options.title, 26, 120, 460, 38, 2);
+    ctx.fillStyle = isDark ? "rgba(0,0,0,0.45)" : "rgba(15,23,42,0.10)";
+    wrapText(ctx, options.title, 28, 122, 456, 38, 2);
+    ctx.fillStyle = isDark ? "#F8FAFC" : "#0F172A";
+    wrapText(ctx, options.title, 26, 120, 456, 38, 2);
 
     // Subtitle
     ctx.fillStyle = isDark ? "#CBD5E1" : "#475569";
-    ctx.font = "600 21px system-ui, -apple-system, sans-serif";
-    wrapText(ctx, options.subtitle, 26, 206, 460, 28, 2);
+    ctx.font = `600 20px ${subFamily}`;
+    wrapText(ctx, options.subtitle, 26, 206, 456, 28, 2);
 
     // Bottom tactile [E] action bar
-    ctx.fillStyle = isDark ? "#0F172A" : "#F1F5F9";
+    ctx.fillStyle = isDark ? "#0F172A" : "#F8FAFC";
     ctx.beginPath();
-    ctx.roundRect(24, 252, canvas.width - 48, 46, 12);
+    ctx.roundRect(24, 252, canvas.width - 48, 44, 12);
     ctx.fill();
     ctx.strokeStyle = options.accentColor;
     ctx.lineWidth = 3;
@@ -381,17 +672,17 @@ export function createStandBoardTexture(options: {
 
     ctx.fillStyle = options.accentColor;
     ctx.beginPath();
-    ctx.roundRect(34, 260, 42, 30, 8);
+    ctx.roundRect(34, 259, 40, 30, 8);
     ctx.fill();
     ctx.fillStyle = "#FFFFFF";
-    ctx.font = "900 19px monospace";
+    ctx.font = `900 18px ${fonts.mono}`;
     ctx.textAlign = "center";
-    ctx.fillText("E", 55, 281);
+    ctx.fillText("E", 54, 280);
 
     ctx.textAlign = "left";
     ctx.fillStyle = isDark ? "#E2E8F0" : "#0F172A";
-    ctx.font = "bold 19px system-ui, -apple-system, sans-serif";
-    ctx.fillText(options.promptText ?? "Pulsa [E] o clic para abrir", 90, 282);
+    ctx.font = `700 18px ${subFamily}`;
+    ctx.fillText(options.promptText ?? "Pulsa [E] o clic para abrir", 88, 280);
   }
 
   return makeCanvasTexture(canvas, { srgb: true });
@@ -407,24 +698,10 @@ export function createArrowSignTexture(options: {
   const ctx = canvas.getContext("2d");
 
   if (ctx) {
-    ctx.fillStyle = "#FFFDF8";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    ctx.fillStyle = options.accentColor;
-    ctx.fillRect(0, 0, 16, canvas.height);
-    ctx.strokeStyle = options.accentColor;
-    ctx.lineWidth = 4;
-    ctx.strokeRect(2, 2, canvas.width - 4, canvas.height - 4);
-
-    ctx.fillStyle = "#0F172A";
-    let size = 24;
-    while (size >= 15) {
-      ctx.font = `800 ${size}px system-ui, -apple-system, sans-serif`;
-      if (ctx.measureText(options.text).width <= 214) break;
-      size -= 1;
-    }
-    ctx.textBaseline = "middle";
-    ctx.fillText(options.text, 28, canvas.height / 2 + 1);
+    drawStyledFingerBlade(ctx, {
+      label: options.text,
+      accentColor: options.accentColor,
+    });
   }
 
   return makeCanvasTexture(canvas, { srgb: true });
@@ -692,37 +969,61 @@ export function createParkTerrainTextureSet(): {
   const rctx = roughC.getContext("2d");
 
   if (mctx && bctx && rctx) {
-    // Neutral bright white-tinted organic base so TerrainWorld vertexColors (meadow/sand/path) remain accurate
-    for (let y = 0; y < size; y += 4) {
-      for (let x = 0; x < size; x += 4) {
-        const n1 = smoothNoise2d(x * 0.05, y * 0.05, 25);
-        const n2 = smoothNoise2d(x * 0.14, y * 0.14, 72);
-        const mix = n1 * 0.65 + n2 * 0.35;
-        const v = Math.round(222 + mix * 33);
-        mctx.fillStyle = `rgb(${v}, ${Math.min(255, v + 3)}, ${v - 4})`;
-        mctx.fillRect(x, y, 4, 4);
+    // Seamless multi-octave earthy micro-soil + organic clumps (keeps neutral-bright base for accurate vertexColors)
+    for (let y = 0; y < size; y += 2) {
+      const v = (y / size) * 8;
+      for (let x = 0; x < size; x += 2) {
+        const u = (x / size) * 8;
+        const coarse = fbm2d(u, v, 8);
+        const fine = fbm2d(u * 4, v * 4, 32);
+        const grain = hash2d(x * 0.5, y * 0.5);
+        const mix = coarse * 0.55 + fine * 0.35 + grain * 0.1;
 
-        const bv = Math.round(115 + mix * 95);
-        bctx.fillStyle = `rgb(${bv}, ${bv}, ${bv})`;
-        bctx.fillRect(x, y, 4, 4);
+        const base = Math.round(188 + mix * 64);
+        const warmR = Math.min(255, base + Math.round((1 - fine) * 10));
+        const warmG = Math.min(255, base + 2);
+        const warmB = Math.max(150, base - Math.round((1 - fine) * 12));
+        mctx.fillStyle = `rgb(${warmR},${warmG},${warmB})`;
+        mctx.fillRect(x, y, 2, 2);
 
-        const rv = Math.round(165 + (1 - mix) * 60);
-        rctx.fillStyle = `rgb(${rv}, ${rv}, ${rv})`;
-        rctx.fillRect(x, y, 4, 4);
+        const bv = Math.round(78 + mix * 162);
+        bctx.fillStyle = `rgb(${bv},${bv},${bv})`;
+        bctx.fillRect(x, y, 2, 2);
+
+        const rv = Math.round(150 + (1 - mix) * 90);
+        rctx.fillStyle = `rgb(${rv},${rv},${rv})`;
+        rctx.fillRect(x, y, 2, 2);
       }
     }
 
-    // Crisp grass tufts & micro pebbles
-    for (let i = 0; i < 1100; i++) {
-      const gx = (i * 97 + (i % 7) * 19) % size;
+    // Organic pebbles, tiny dry twigs and soil pores
+    for (let i = 0; i < 650; i++) {
+      const px = (i * 89 + (i % 11) * 17) % size;
+      const py = (i * 137 + (i % 7) * 29) % size;
+      const rad = 1.5 + (i % 3) * 1.1;
+      const bright = i % 3 === 0;
+      mctx.fillStyle = bright
+        ? "rgba(255, 250, 238, 0.24)"
+        : "rgba(128, 102, 74, 0.28)";
+      mctx.beginPath();
+      mctx.arc(px, py, rad, 0, Math.PI * 2);
+      mctx.fill();
+
+      bctx.fillStyle = bright ? "rgb(235,235,235)" : "rgb(68,68,68)";
+      bctx.beginPath();
+      bctx.arc(px, py, rad, 0, Math.PI * 2);
+      bctx.fill();
+    }
+
+    // Subtle botanical grass strokes
+    for (let i = 0; i < 900; i++) {
+      const gx = (i * 97 + (i % 13) * 19) % size;
       const gy = (i * 151 + (i % 5) * 23) % size;
-      const isHighlight = i % 3 === 0;
-      mctx.fillStyle = isHighlight
-        ? "rgba(255,255,255,0.22)"
-        : "rgba(155,175,140,0.24)";
-      mctx.fillRect(gx, gy, 3, 6);
-      bctx.fillStyle = isHighlight ? "rgb(225,225,225)" : "rgb(110,110,110)";
-      bctx.fillRect(gx, gy, 3, 6);
+      const light = i % 2 === 0;
+      mctx.fillStyle = light
+        ? "rgba(255,255,245,0.18)"
+        : "rgba(130,145,105,0.20)";
+      mctx.fillRect(gx, gy, 2, 5);
     }
   }
 
@@ -730,20 +1031,20 @@ export function createParkTerrainTextureSet(): {
     map: makeCanvasTexture(mapC, {
       srgb: true,
       repeat: true,
-      repeatX: 14,
-      repeatY: 16,
+      repeatX: 16,
+      repeatY: 18,
     }),
     bumpMap: makeCanvasTexture(bumpC, {
       srgb: false,
       repeat: true,
-      repeatX: 14,
-      repeatY: 16,
+      repeatX: 16,
+      repeatY: 18,
     }),
     roughnessMap: makeCanvasTexture(roughC, {
       srgb: false,
       repeat: true,
-      repeatX: 14,
-      repeatY: 16,
+      repeatX: 16,
+      repeatY: 18,
     }),
   };
 }
@@ -981,6 +1282,109 @@ export function createSoftGlowSpriteTexture(): THREE.CanvasTexture {
   }
 
   return makeCanvasTexture(canvas, { srgb: true });
+}
+
+export function createProceduralSkyTexture(
+  preset: "day" | "sunset" | "night"
+): THREE.CanvasTexture {
+  const width = 1024;
+  const height = 512;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+
+  if (ctx) {
+    // 1. Atmospheric multi-stop gradient (y=0 zenith -> y=0.5 horizon -> y=1 nadir)
+    const grad = ctx.createLinearGradient(0, 0, 0, height);
+    if (preset === "day") {
+      grad.addColorStop(0.0, "#1D4ED8");
+      grad.addColorStop(0.24, "#3B82F6");
+      grad.addColorStop(0.42, "#7DD3FC");
+      grad.addColorStop(0.5, "#E0F2FE");
+      grad.addColorStop(0.55, "#CBE8FF");
+      grad.addColorStop(1.0, "#8EC5E8");
+    } else if (preset === "sunset") {
+      grad.addColorStop(0.0, "#312E81");
+      grad.addColorStop(0.22, "#7C3AED");
+      grad.addColorStop(0.39, "#F97316");
+      grad.addColorStop(0.49, "#FDE68A");
+      grad.addColorStop(0.55, "#FDBA74");
+      grad.addColorStop(1.0, "#B45309");
+    } else {
+      grad.addColorStop(0.0, "#020617");
+      grad.addColorStop(0.28, "#0F172A");
+      grad.addColorStop(0.45, "#1E293B");
+      grad.addColorStop(0.52, "#24344D");
+      grad.addColorStop(1.0, "#0B1120");
+    }
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+
+    // 2. Seamless high-altitude wisps & distant horizon cumulus banks
+    const cirrusPeriod = 8;
+    const bankPeriod = 12;
+
+    for (let y = 24; y < Math.round(height * 0.52); y += 2) {
+      const ny = y / height;
+      for (let x = 0; x < width; x += 2) {
+        const uCirrus = (x / width) * cirrusPeriod;
+        const vCirrus = ny * 26;
+        const cNoise = fbm2d(uCirrus, vCirrus, cirrusPeriod);
+
+        // High wispy cirrus (ny 0.08..0.38)
+        const cirrusBand =
+          Math.max(0, 1 - Math.abs(ny - 0.23) / 0.16) *
+          Math.max(0, (cNoise - 0.5) / 0.5);
+
+        // Distant horizon cloud deck (ny 0.37..0.50)
+        const uBank = (x / width) * bankPeriod;
+        const bNoise = fbm2d(uBank + 3.1, ny * 18, bankPeriod);
+        const bankMask = Math.max(0, 1 - Math.abs(ny - 0.445) / 0.065);
+        const bankDensity =
+          bankMask * Math.max(0, Math.min(1, (bNoise - 0.42) / 0.38));
+
+        if (cirrusBand > 0.04) {
+          const alpha =
+            (preset === "night" ? 0.14 : preset === "sunset" ? 0.32 : 0.34) *
+            cirrusBand;
+          ctx.fillStyle =
+            preset === "sunset"
+              ? `rgba(254, 215, 170, ${alpha.toFixed(2)})`
+              : preset === "night"
+                ? `rgba(148, 163, 184, ${alpha.toFixed(2)})`
+                : `rgba(255, 255, 255, ${alpha.toFixed(2)})`;
+          ctx.fillRect(x, y, 2, 2);
+        }
+
+        if (bankDensity > 0.05) {
+          const isBelly = ny > 0.455;
+          const alpha =
+            (preset === "night" ? 0.24 : 0.58) * bankDensity;
+          if (preset === "day") {
+            ctx.fillStyle = isBelly
+              ? `rgba(186, 214, 242, ${alpha.toFixed(2)})`
+              : `rgba(255, 253, 248, ${alpha.toFixed(2)})`;
+          } else if (preset === "sunset") {
+            ctx.fillStyle = isBelly
+              ? `rgba(194, 120, 130, ${alpha.toFixed(2)})`
+              : `rgba(254, 240, 199, ${alpha.toFixed(2)})`;
+          } else {
+            ctx.fillStyle = `rgba(71, 85, 105, ${alpha.toFixed(2)})`;
+          }
+          ctx.fillRect(x, y, 2, 2);
+        }
+      }
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 export function createContactShadowTexture(): THREE.CanvasTexture {

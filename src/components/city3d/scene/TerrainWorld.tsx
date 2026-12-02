@@ -22,6 +22,7 @@ import {
   createParkTerrainTextureSet,
   createStoneMasonryTextureSet,
   createWaterTextureSet,
+  fbm2d,
 } from "../level/canvas-textures";
 import {
   InstancedPrimitives,
@@ -263,32 +264,46 @@ export function TerrainWorld({
     };
   }, [parkTex, stoneTex]);
 
-  // Procedural textured & vertex-colored East Park Terrain with organic elliptical sand shoreline
+  // Procedural textured & vertex-colored East Park Terrain with earthy slopes, dirt path & damp shoreline
   const { terrainGeo, terrainMat } = useMemo(() => {
     const width = 44.5; // X: 17.5 .. 62
     const depth = 52; // Z: -26 .. +26
-    const segX = isMobileLite ? 32 : 42;
-    const segZ = isMobileLite ? 26 : 32;
+    const segX = isMobileLite ? 32 : 52;
+    const segZ = isMobileLite ? 26 : 38;
     const geo = new THREE.PlaneGeometry(width, depth, segX, segZ);
     geo.rotateX(-Math.PI / 2);
     geo.translate(17.5 + width / 2, 0, 0);
 
     const pos = geo.attributes.position as THREE.BufferAttribute;
-    const colors = new Float32Array(pos.count * 3);
-    const cMeadow = new THREE.Color("#4ADE80");
-    const cHill = new THREE.Color("#22C55E");
-    const cPeak = new THREE.Color("#15803D");
-    const cSand = new THREE.Color("#F3D89B");
-    const cDampShore = new THREE.Color("#C7B284");
-    const cBed = new THREE.Color("#0369A1");
-    const cPath = new THREE.Color("#E2DDD3");
-    const tmp = new THREE.Color();
-
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const z = pos.getZ(i);
       const y = x < 18.0 ? -0.02 : getVisualGroundHeight(x, z);
       pos.setY(i, y);
+    }
+    // Compute normals BEFORE coloring so hill slopes get natural exposed loam & warm rock
+    geo.computeVertexNormals();
+
+    const norm = geo.attributes.normal as THREE.BufferAttribute;
+    const colors = new Float32Array(pos.count * 3);
+    const cMeadowSun = new THREE.Color("#6B9E4D");
+    const cMeadowMid = new THREE.Color("#4E8544");
+    const cHillLush = new THREE.Color("#3D6E3D");
+    const cLoam = new THREE.Color("#9C6B42");
+    const cRock = new THREE.Color("#847566");
+    const cSand = new THREE.Color("#E2C48A");
+    const cDampShore = new THREE.Color("#8B704F");
+    const cBed = new THREE.Color("#075985");
+    const cPathWarm = new THREE.Color("#BA8654");
+    const cPathCenter = new THREE.Color("#9B6A3F");
+    const tmp = new THREE.Color();
+
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const z = pos.getZ(i);
+      const slope = Math.max(0, 1 - Math.max(0, norm.getY(i)));
+      const patch = fbm2d(x * 0.14 + 4.2, z * 0.14 + 7.1, 16);
 
       const lakeDist = Math.hypot(
         (x - LAKE_CENTER_X) / LAKE_RX,
@@ -297,28 +312,45 @@ export function TerrainWorld({
 
       if (y < WATER_LEVEL - 0.04) {
         tmp.copy(cBed);
-      } else if (lakeDist < 1.32 && y < 0.35 && x > 18.0) {
-        if (y < 0.02) {
-          tmp.copy(cDampShore).lerp(cSand, Math.max(0, (y - WATER_LEVEL) / 0.26));
+      } else if (lakeDist < 1.34 && y < 0.36 && x > 18.0) {
+        if (y < 0.03) {
+          tmp
+            .copy(cDampShore)
+            .lerp(cSand, Math.max(0, (y - WATER_LEVEL) / 0.27));
         } else {
           const shoreBlend = Math.max(
             0,
-            Math.min(1, (lakeDist - 1.02) / 0.3)
+            Math.min(1, (lakeDist - 1.02) / 0.32)
           );
-          tmp.copy(cSand).lerp(cMeadow, shoreBlend);
+          tmp.copy(cSand).lerp(cMeadowSun, shoreBlend);
         }
       } else {
+        // Organic botanical meadow variation
         if (y > 2.2) {
-          tmp.copy(cHill).lerp(cPeak, Math.min(1, (y - 2.2) / 2.2));
+          tmp.copy(cMeadowMid).lerp(cHillLush, Math.min(1, (y - 2.2) / 2.2));
         } else {
-          tmp.copy(cMeadow).lerp(cHill, Math.min(1, Math.max(0, y / 2.2)));
+          tmp.copy(cMeadowMid).lerp(cMeadowSun, patch);
         }
-        if (x >= 25.5 && x <= 48.0) {
-          const pathTargetZ = x <= 32 ? 0 : -6.0 * Math.min(1, (x - 32) / 15.5);
-          const d = Math.abs(z - pathTargetZ);
-          if (d < 2.0) {
-            const blend = Math.max(0, 1 - d / 2.0) * 0.78;
-            tmp.lerp(cPath, blend);
+
+        // Exposed clay/loam & warm stone on steeper hillsides
+        if (slope > 0.075 && x > 26.0) {
+          const soilMix = Math.min(0.88, ((slope - 0.075) / 0.22) * 0.85 + patch * 0.15);
+          tmp.lerp(cLoam, soilMix);
+          if (slope > 0.2) {
+            tmp.lerp(cRock, Math.min(0.65, (slope - 0.2) / 0.22));
+          }
+        }
+
+        // Winding earthy footpath from Arch Bridge to Mirador Overlook
+        if (x >= 25.5 && x <= 47.6) {
+          const basePathZ =
+            x <= 32 ? 0 : -6.0 * Math.min(1, (x - 32) / 15.5);
+          const wiggle = Math.sin(x * 0.42) * 0.32 + (patch - 0.5) * 0.45;
+          const d = Math.abs(z - (basePathZ + wiggle));
+          if (d < 2.1) {
+            const centerFactor = Math.max(0, 1 - d / 2.1);
+            const dirtTone = tmp.clone().copy(cPathWarm).lerp(cPathCenter, centerFactor * 0.65);
+            tmp.lerp(dirtTone, Math.min(0.92, centerFactor * 1.15));
           }
         }
       }
@@ -329,15 +361,14 @@ export function TerrainWorld({
     }
 
     geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-    geo.computeVertexNormals();
 
     const mat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       map: parkTex.map,
       bumpMap: parkTex.bumpMap,
-      bumpScale: 0.04,
+      bumpScale: 0.065,
       roughnessMap: parkTex.roughnessMap,
-      roughness: 0.88,
+      roughness: 0.92,
       metalness: 0.0,
     });
 
@@ -522,9 +553,196 @@ export function TerrainWorld({
 
   const overlookY = useMemo(() => getTerrainHeight(47.5, -6.0), []);
 
+  // Instanced Grass Tufts & Earthy Pebbles (2 lightweight instanced draw calls)
+  const tuftsRef = useRef<THREE.InstancedMesh>(null);
+  const pebblesRef = useRef<THREE.InstancedMesh>(null);
+
+  const {
+    tuftGeo,
+    tuftMat,
+    tuftPlacements,
+    pebbleGeo,
+    pebbleMat,
+    pebblePlacements,
+  } = useMemo(() => {
+    // 2 crossed upright triangles/planes for stylized meadow tufts (4 tris per tuft)
+    const p1 = new THREE.PlaneGeometry(0.32, 0.24);
+    p1.translate(0, 0.11, 0);
+    const p2 = new THREE.PlaneGeometry(0.32, 0.24);
+    p2.rotateY(Math.PI / 2);
+    p2.translate(0, 0.11, 0);
+
+    const g1 = p1.toNonIndexed();
+    const g2 = p2.toNonIndexed();
+    const c1 = g1.attributes.position.count;
+    const c2 = g2.attributes.position.count;
+    const posArr = new Float32Array((c1 + c2) * 3);
+    const normArr = new Float32Array((c1 + c2) * 3);
+    posArr.set(g1.attributes.position.array as Float32Array, 0);
+    posArr.set(g2.attributes.position.array as Float32Array, c1 * 3);
+    normArr.set(g1.attributes.normal.array as Float32Array, 0);
+    normArr.set(g2.attributes.normal.array as Float32Array, c1 * 3);
+    p1.dispose();
+    p2.dispose();
+    g1.dispose();
+    g2.dispose();
+
+    const tGeo = new THREE.BufferGeometry();
+    tGeo.setAttribute("position", new THREE.BufferAttribute(posArr, 3));
+    tGeo.setAttribute("normal", new THREE.BufferAttribute(normArr, 3));
+    tGeo.computeBoundingSphere();
+
+    const tMat = new THREE.MeshStandardMaterial({
+      color: "#FFFFFF",
+      roughness: 0.88,
+      side: THREE.DoubleSide,
+    });
+
+    const tPalette = ["#5C9249", "#6EA052", "#4B7F41", "#78A458"];
+    const tList: { x: number; y: number; z: number; rotY: number; scale: number; color: string }[] = [];
+    const targetTufts = isMobileLite ? 42 : 84;
+    for (let i = 0; i < 160 && tList.length < targetTufts; i++) {
+      const h1 = ((Math.sin(i * 12.9898 + 4.1414) * 43758.5453) % 1 + 1) % 1;
+      const h2 = ((Math.sin(i * 78.233 + 9.213) * 19341.123) % 1 + 1) % 1;
+      const x = 26.8 + h1 * 25.5;
+      const z = -16.5 + h2 * 33.0;
+      const lakeDist = Math.hypot(
+        (x - LAKE_CENTER_X) / LAKE_RX,
+        (z - LAKE_CENTER_Z) / LAKE_RZ
+      );
+      if (lakeDist < 1.18) continue;
+      if (Math.hypot(x - 47.5, z + 6.0) < 3.2) continue;
+      const y = getVisualGroundHeight(x, z);
+      if (y < WATER_LEVEL + 0.14) continue;
+      tList.push({
+        x,
+        y: y - 0.015,
+        z,
+        rotY: h1 * Math.PI * 2,
+        scale: 0.78 + h2 * 0.55,
+        color: tPalette[i % tPalette.length],
+      });
+    }
+
+    const pbGeo = new THREE.IcosahedronGeometry(0.11, 0);
+    const pbMat = new THREE.MeshStandardMaterial({
+      color: "#FFFFFF",
+      roughness: 0.86,
+    });
+    const pbPalette = ["#A89A89", "#8E806F", "#BEB09C", "#7C7062"];
+    const pbList: {
+      x: number;
+      y: number;
+      z: number;
+      rotY: number;
+      sx: number;
+      sy: number;
+      sz: number;
+      color: string;
+    }[] = [];
+    const targetPebbles = isMobileLite ? 28 : 56;
+    for (let i = 0; i < targetPebbles; i++) {
+      const isShore = i % 3 === 0;
+      let x = 30;
+      let z = 0;
+      if (isShore) {
+        const ang = (i / targetPebbles) * Math.PI * 2;
+        const rMult = 1.07 + (i % 4) * 0.05;
+        x = LAKE_CENTER_X + Math.cos(ang) * LAKE_RX * rMult;
+        z = LAKE_CENTER_Z + Math.sin(ang) * LAKE_RZ * rMult;
+        if (x < 18.5 || (Math.abs(z) < 2.6 && x < 26.5)) continue;
+      } else {
+        const u = (i * 0.6180339) % 1;
+        x = 26.5 + u * 20.5;
+        const pathZ = x <= 32 ? 0 : -6.0 * Math.min(1, (x - 32) / 15.5);
+        const side = i % 2 === 0 ? 1 : -1;
+        z = pathZ + side * (1.1 + (i % 5) * 0.24);
+      }
+      const y = getVisualGroundHeight(x, z);
+      pbList.push({
+        x,
+        y: y - 0.01,
+        z,
+        rotY: i * 1.1,
+        sx: 0.9 + (i % 3) * 0.35,
+        sy: 0.45 + (i % 2) * 0.18,
+        sz: 0.78 + ((i + 1) % 3) * 0.28,
+        color: pbPalette[i % pbPalette.length],
+      });
+    }
+
+    return {
+      tuftGeo: tGeo,
+      tuftMat: tMat,
+      tuftPlacements: tList,
+      pebbleGeo: pbGeo,
+      pebbleMat: pbMat,
+      pebblePlacements: pbList,
+    };
+  }, [isMobileLite]);
+
+  useEffect(() => {
+    return () => {
+      tuftGeo.dispose();
+      tuftMat.dispose();
+      pebbleGeo.dispose();
+      pebbleMat.dispose();
+    };
+  }, [tuftGeo, tuftMat, pebbleGeo, pebbleMat]);
+
+  useEffect(() => {
+    const tInst = tuftsRef.current;
+    if (tInst) {
+      const dummy = new THREE.Object3D();
+      const col = new THREE.Color();
+      tuftPlacements.forEach((t, idx) => {
+        dummy.position.set(t.x, t.y, t.z);
+        dummy.rotation.set(0, t.rotY, 0);
+        dummy.scale.set(t.scale, t.scale, t.scale);
+        dummy.updateMatrix();
+        tInst.setMatrixAt(idx, dummy.matrix);
+        tInst.setColorAt(idx, col.set(t.color));
+      });
+      tInst.instanceMatrix.needsUpdate = true;
+      if (tInst.instanceColor) tInst.instanceColor.needsUpdate = true;
+      tInst.computeBoundingSphere();
+    }
+
+    const pInst = pebblesRef.current;
+    if (pInst) {
+      const dummy = new THREE.Object3D();
+      const col = new THREE.Color();
+      pebblePlacements.forEach((p, idx) => {
+        dummy.position.set(p.x, p.y, p.z);
+        dummy.rotation.set(0, p.rotY, 0);
+        dummy.scale.set(p.sx, p.sy, p.sz);
+        dummy.updateMatrix();
+        pInst.setMatrixAt(idx, dummy.matrix);
+        pInst.setColorAt(idx, col.set(p.color));
+      });
+      pInst.instanceMatrix.needsUpdate = true;
+      if (pInst.instanceColor) pInst.instanceColor.needsUpdate = true;
+      pInst.computeBoundingSphere();
+    }
+  }, [tuftPlacements, pebblePlacements]);
+
   return (
     <>
       <mesh geometry={terrainGeo} material={terrainMat} receiveShadow />
+
+      {/* Instanced Botanical Grass Tufts & Earthy Trail/Shore Pebbles */}
+      {tuftPlacements.length > 0 && (
+        <instancedMesh
+          ref={tuftsRef}
+          args={[tuftGeo, tuftMat, tuftPlacements.length]}
+        />
+      )}
+      {pebblePlacements.length > 0 && (
+        <instancedMesh
+          ref={pebblesRef}
+          args={[pebbleGeo, pebbleMat, pebblePlacements.length]}
+        />
+      )}
 
       {/* Instanced Stepping Stones along Park Footpath */}
       <instancedMesh

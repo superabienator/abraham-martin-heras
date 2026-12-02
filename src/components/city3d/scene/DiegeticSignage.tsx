@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import {
@@ -11,6 +11,9 @@ import {
 import {
   createStandBoardTexture,
   createWoodPlankTextureSet,
+  drawStyledFingerBlade,
+  drawStyledMarqueeCell,
+  type MarqueeTheme,
 } from "../level/canvas-textures";
 import type { HotspotDef } from "../level/types";
 
@@ -28,6 +31,7 @@ interface MarqueeSpec {
   subEn: string;
   accentColor: string;
   bgColor: string;
+  theme: MarqueeTheme;
 }
 
 const BUILDING_MARQUEES: MarqueeSpec[] = [
@@ -45,6 +49,7 @@ const BUILDING_MARQUEES: MarqueeSpec[] = [
     subEn: "BIO · EXECUTIVE PROFILE",
     accentColor: "#005EB8",
     bgColor: "#FFFDF5",
+    theme: "cafe",
   },
   {
     id: "mq-tech",
@@ -59,7 +64,8 @@ const BUILDING_MARQUEES: MarqueeSpec[] = [
     subEs: "3 APPS INTERACTIVAS EN VIVO",
     subEn: "3 LIVE INTERACTIVE APPS",
     accentColor: "#0284C7",
-    bgColor: "#F0F9FF",
+    bgColor: "#0F172A",
+    theme: "tech",
   },
   {
     id: "mq-lounge",
@@ -75,6 +81,7 @@ const BUILDING_MARQUEES: MarqueeSpec[] = [
     subEn: "CAREER TIMELINE & OPS",
     accentColor: "#C84B31",
     bgColor: "#FFF8F1",
+    theme: "bistro",
   },
   {
     id: "mq-academy",
@@ -89,7 +96,8 @@ const BUILDING_MARQUEES: MarqueeSpec[] = [
     subEs: "PAU +25 · 19 CERTIFICADOS",
     subEn: "PAU +25 · 19 CERTIFICATES",
     accentColor: "#059669",
-    bgColor: "#F0FDF4",
+    bgColor: "#FFFBEB",
+    theme: "academy",
   },
   {
     id: "mq-contact",
@@ -105,6 +113,7 @@ const BUILDING_MARQUEES: MarqueeSpec[] = [
     subEn: "LINKEDIN · GITHUB · EMAIL",
     accentColor: "#4F46E5",
     bgColor: "#F5F3FF",
+    theme: "contact",
   },
 ];
 
@@ -116,6 +125,7 @@ interface FingerBladeSpec {
   labelEs: string;
   labelEn: string;
   accentColor: string;
+  isPark?: boolean;
 }
 
 const SIGNPOST_BASES = [
@@ -143,6 +153,7 @@ const FINGER_BLADES: FingerBladeSpec[] = [
     labelEs: "PUENTE Y LAGO →",
     labelEn: "LAKE & BRIDGE →",
     accentColor: "#16A34A",
+    isPark: true,
   },
   {
     postX: 2.6,
@@ -161,6 +172,7 @@ const FINGER_BLADES: FingerBladeSpec[] = [
     labelEs: "PARQUE NATURAL →",
     labelEn: "NATURE PARK →",
     accentColor: "#16A34A",
+    isPark: true,
   },
   {
     postX: 14.2,
@@ -179,6 +191,7 @@ const FINGER_BLADES: FingerBladeSpec[] = [
     labelEs: "MIRADOR COLINA →",
     labelEn: "HILL OVERLOOK →",
     accentColor: "#15803D",
+    isPark: true,
   },
   {
     postX: 27.5,
@@ -188,6 +201,7 @@ const FINGER_BLADES: FingerBladeSpec[] = [
     labelEs: "MUELLE LAGO →",
     labelEn: "LAKE DOCK →",
     accentColor: "#0284C7",
+    isPark: true,
   },
   {
     postX: -8.5,
@@ -263,38 +277,16 @@ function drawMarqueeCell(
   title: string,
   subtitle: string,
   accentColor: string,
-  bgColor: string
+  bgColor: string,
+  theme: MarqueeTheme
 ) {
-  ctx.fillStyle = bgColor;
-  ctx.beginPath();
-  ctx.roundRect(4, 4, 504, 120, 20);
-  ctx.fill();
-  ctx.lineWidth = 8;
-  ctx.strokeStyle = accentColor;
-  ctx.stroke();
-
-  ctx.fillStyle = accentColor;
-  ctx.beginPath();
-  ctx.roundRect(14, 14, 24, 100, 10);
-  ctx.fill();
-
-  let fontSize = 36;
-  ctx.fillStyle = "#0F172A";
-  while (fontSize >= 20) {
-    ctx.font = `900 ${fontSize}px system-ui, -apple-system, sans-serif`;
-    if (ctx.measureText(title).width <= 430) break;
-    fontSize -= 2;
-  }
-  ctx.fillText(title, 54, 62);
-
-  ctx.fillStyle = "#475569";
-  let subSize = 20;
-  while (subSize >= 14) {
-    ctx.font = `700 ${subSize}px monospace`;
-    if (ctx.measureText(subtitle).width <= 430) break;
-    subSize -= 1;
-  }
-  ctx.fillText(subtitle, 54, 98);
+  drawStyledMarqueeCell(ctx, {
+    title,
+    subtitle,
+    accentColor,
+    bgColor,
+    theme,
+  });
 }
 
 function drawStandCell(
@@ -308,7 +300,15 @@ function drawStandCell(
     variant: "wood" | "abs" | "chalk" | "brass";
   }
 ) {
-  const tex = createStandBoardTexture(options);
+  const fontStyle =
+    options.variant === "chalk"
+      ? "editorial"
+      : options.variant === "brass"
+        ? "academy"
+        : options.variant === "wood"
+          ? "park"
+          : "tech";
+  const tex = createStandBoardTexture({ ...options, fontStyle });
   const srcCanvas = tex.image as HTMLCanvasElement;
   ctx.drawImage(srcCanvas, 0, 0);
   tex.dispose();
@@ -465,6 +465,20 @@ export function DiegeticSignage({
   isMobileLite: boolean;
   onActivateHotspot: (h: HotspotDef) => void;
 }) {
+  const [fontsReady, setFontsReady] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    if (typeof document !== "undefined" && document.fonts?.ready) {
+      document.fonts.ready.then(() => {
+        if (active) setFontsReady(true);
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const castShadow = !isMobileLite;
   const hotspotMap = useMemo(() => {
     const m: Record<string, HotspotDef> = {};
@@ -483,6 +497,7 @@ export function DiegeticSignage({
   // 1. Building Marquee + Park Arch Atlas (1 merged face draw call + 1 instanced frame draw call!)
   const { marqueeAtlasTex, marqueeFaceGeo, marqueeFrameGeo, marqueeFrameMat } =
     useMemo(() => {
+      void fontsReady;
       const totalRows = BUILDING_MARQUEES.length + 1;
       const canvas = document.createElement("canvas");
       canvas.width = 512;
@@ -498,7 +513,8 @@ export function DiegeticSignage({
             language === "es" ? mq.titleEs : mq.titleEn,
             language === "es" ? mq.subEs : mq.subEn,
             mq.accentColor,
-            mq.bgColor
+            mq.bgColor,
+            mq.theme
           );
           ctx.restore();
         });
@@ -511,7 +527,8 @@ export function DiegeticSignage({
             ? "PUENTE · MUELLE · MIRADOR"
             : "ARCH BRIDGE · DOCK · HILLS",
           "#16A34A",
-          "#F0FDF4"
+          "#F0FDF4",
+          "park"
         );
         ctx.restore();
       }
@@ -563,7 +580,7 @@ export function DiegeticSignage({
         marqueeFrameGeo: frameGeo,
         marqueeFrameMat: frameMat,
       };
-    }, [language]);
+    }, [language, fontsReady]);
 
   useEffect(() => {
     return () => {
@@ -602,6 +619,7 @@ export function DiegeticSignage({
 
   // 2. Fingerpost Blade Boxes (1 instanced mesh) + Faces Atlas (1 merged mesh)
   const { bladeAtlasTex, bladeFaceGeo, bladeBoxGeo, bladeBoxMat } = useMemo(() => {
+    void fontsReady;
     const rows = FINGER_BLADES.length;
     const canvas = document.createElement("canvas");
     canvas.width = 256;
@@ -612,24 +630,11 @@ export function DiegeticSignage({
       FINGER_BLADES.forEach((b, i) => {
         ctx.save();
         ctx.translate(0, i * 64);
-        ctx.fillStyle = "#FFFDF8";
-        ctx.fillRect(0, 0, 256, 64);
-        ctx.fillStyle = b.accentColor;
-        ctx.fillRect(0, 0, 16, 64);
-        ctx.strokeStyle = b.accentColor;
-        ctx.lineWidth = 4;
-        ctx.strokeRect(2, 2, 252, 60);
-
-        const label = language === "es" ? b.labelEs : b.labelEn;
-        ctx.fillStyle = "#0F172A";
-        let size = 24;
-        while (size >= 15) {
-          ctx.font = `800 ${size}px system-ui, -apple-system, sans-serif`;
-          if (ctx.measureText(label).width <= 214) break;
-          size -= 1;
-        }
-        ctx.textBaseline = "middle";
-        ctx.fillText(label, 28, 33);
+        drawStyledFingerBlade(ctx, {
+          label: language === "es" ? b.labelEs : b.labelEn,
+          accentColor: b.accentColor,
+          isPark: b.isPark,
+        });
         ctx.restore();
       });
     }
@@ -681,7 +686,7 @@ export function DiegeticSignage({
       bladeBoxGeo: boxGeo,
       bladeBoxMat: boxMat,
     };
-  }, [language]);
+  }, [language, fontsReady]);
 
   useEffect(() => {
     return () => {
@@ -727,6 +732,7 @@ export function DiegeticSignage({
     lecternFaceGeo,
     lecternHotspots,
   } = useMemo(() => {
+    void fontsReady;
     const basePart = new THREE.CylinderGeometry(0.24, 0.28, 0.08, 10);
     const polePart = new THREE.CylinderGeometry(0.055, 0.065, 0.9, 8);
     const standGeo = buildMergedColoredParts([
@@ -822,7 +828,7 @@ export function DiegeticSignage({
       lecternFaceGeo: faceGeo,
       lecternHotspots: validHs,
     };
-  }, [hotspotMap, language]);
+  }, [hotspotMap, language, fontsReady]);
 
   useEffect(() => {
     return () => {

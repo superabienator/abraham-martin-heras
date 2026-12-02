@@ -58,9 +58,9 @@ export function PostProcessingRig({
 
     const bloomEffect = new BloomEffect({
       mipmapBlur: true,
-      luminanceThreshold: 0.92,
+      luminanceThreshold: 0.96,
       luminanceSmoothing: 0.25,
-      intensity: 0.28,
+      intensity: 0.24,
     });
 
     const bcEffect = new BrightnessContrastEffect({
@@ -114,7 +114,7 @@ export function PostProcessingRig({
 
   useFrame((_, delta) => {
     if (bloomRef.current) {
-      bloomRef.current.intensity = 0.28 + nightFactor * 0.28;
+      bloomRef.current.intensity = 0.24 + nightFactor * 0.3;
     }
     composerRef.current?.render(Math.min(delta, 0.05));
   }, 1);
