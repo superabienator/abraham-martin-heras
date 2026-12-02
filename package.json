@@ -8,22 +8,32 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "sync-cv": "node cv-inbox/sync-cv.mjs"
+    "sync-cv": "node cv-inbox/sync-cv.mjs",
+    "optimize:3d": "node scripts/optimize-3d.mjs"
   },
   "dependencies": {
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
     "framer-motion": "^14.9.1",
     "lucide-react": "^1.68.0",
     "next": "16.4.5",
+    "postprocessing": "^6.39.6",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "three": "^0.187.0"
   },
   "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
     "@tailwindcss/turbopack": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/three": "^0.187.0",
     "eslint": "^9",
     "eslint-config-next": "16.4.5",
+    "meshoptimizer": "^1.3.0",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

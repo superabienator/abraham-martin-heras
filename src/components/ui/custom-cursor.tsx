@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useSyncExternalStore } from "react";
+import { usePathname } from "next/navigation";
 import { motion, useMotionValue, useSpring } from "framer-motion";
 
 function subscribePointerFine(callback: () => void) {
@@ -20,6 +21,8 @@ function getPointerFineServerSnapshot() {
 }
 
 export function CustomCursor() {
+  const pathname = usePathname();
+  const isCity3d = Boolean(pathname?.startsWith("/ciudad-3d"));
   const isPointerFine = useSyncExternalStore(
     subscribePointerFine,
     getPointerFineSnapshot,
@@ -40,7 +43,7 @@ export function CustomCursor() {
   const haloY = useSpring(mouseY, springConfig);
 
   useEffect(() => {
-    if (!isPointerFine) return;
+    if (!isPointerFine || isCity3d) return;
 
     const handleMouseMove = (e: MouseEvent) => {
       mouseX.set(e.clientX);
@@ -80,9 +83,9 @@ export function CustomCursor() {
       document.removeEventListener("mouseenter", handleMouseEnter);
       document.removeEventListener("mouseover", handleMouseOver);
     };
-  }, [isPointerFine, mouseX, mouseY]);
+  }, [isPointerFine, isCity3d, mouseX, mouseY]);
 
-  if (!isPointerFine) return null;
+  if (!isPointerFine || isCity3d) return null;
 
   return (
     <div

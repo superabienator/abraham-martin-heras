@@ -1337,6 +1337,7 @@ export const uiDictionary = {
       playground: "AI Playground",
       timeline: "Trayectoria",
       downloadCv: "CV PDF",
+      explore3d: "Ciudad 3D",
     },
     hero: {
       titlePrefix: "Ingeniería Full Stack & IA con",
@@ -1344,6 +1345,7 @@ export const uiDictionary = {
       hybridCardTitle: "Perfil Híbrido Diferencial",
       businessCardTitle: "Impacto Directo en Negocio",
       ctaDownloadCv: "Descargar CV Tradicional (PDF)",
+      ctaExplore3d: "Explorar Ciudad 3D · 1ª Persona",
       location: "España · Operativa Global / Remoto",
     },
     bento: {
@@ -1384,6 +1386,7 @@ export const uiDictionary = {
       playground: "AI Playground",
       timeline: "Experience",
       downloadCv: "Executive CV (PDF)",
+      explore3d: "3D City",
     },
     hero: {
       titlePrefix: "Full Stack & AI Engineering with a",
@@ -1391,6 +1394,7 @@ export const uiDictionary = {
       hybridCardTitle: "Differential Hybrid Profile",
       businessCardTitle: "Direct Business Impact",
       ctaDownloadCv: "Download Executive CV (PDF)",
+      ctaExplore3d: "Explore 3D City · First-Person",
       location: "Spain · Global Operations / Remote",
     },
     bento: {

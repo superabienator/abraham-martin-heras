@@ -32,6 +32,7 @@ import {
   ArrowUpRight,
   Terminal,
   Zap,
+  Gamepad2,
 } from "lucide-react";
 
 function renderSocialIcon(iconName: SocialLink["iconName"]) {
@@ -162,6 +163,17 @@ export default function HomePage() {
             <ThemeToggle />
 
             <MagneticButton
+              href="/ciudad-3d"
+              strength={0.2}
+              className="inline-flex items-center gap-1 sm:gap-1.5 rounded-xl border border-cyan-400/70 dark:border-emerald-400/50 bg-slate-900 dark:bg-cyan-500/15 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-white dark:text-cyan-200 shadow-2xs hover:bg-slate-800 dark:hover:bg-cyan-500/25 transition-all shrink-0"
+              title={language === "es" ? "Entrar en la Ciudad 3D Interactiva" : "Enter Interactive 3D City"}
+            >
+              <Gamepad2 className="h-3.5 w-3.5 text-cyan-400 dark:text-emerald-400 shrink-0" />
+              <span className="hidden sm:inline whitespace-nowrap">{t.nav.explore3d}</span>
+              <span className="sm:hidden text-[11px] font-bold">3D</span>
+            </MagneticButton>
+
+            <MagneticButton
               href={`/cv-print?lang=${language}`}
               target="_blank"
               rel="noopener noreferrer"
@@ -249,6 +261,15 @@ export default function HomePage() {
 
               {/* Magnetic CTAs: Download CV PDF + Social Quick Links */}
               <RevealItem className="flex flex-wrap items-center gap-3 pt-2">
+                <MagneticButton
+                  href="/ciudad-3d"
+                  strength={0.22}
+                  className="inline-flex items-center gap-2.5 rounded-xl border border-cyan-400/70 bg-gradient-to-r from-cyan-600 to-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-[0_10px_25px_rgba(6,182,212,0.28)] hover:from-cyan-500 hover:to-blue-500 transition-all"
+                >
+                  <Gamepad2 className="h-4 w-4 text-amber-200" />
+                  <span>{t.hero.ctaExplore3d}</span>
+                </MagneticButton>
+
                 <MagneticButton
                   href={`/cv-print?lang=${language}`}
                   target="_blank"
