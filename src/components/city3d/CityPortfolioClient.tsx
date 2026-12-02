@@ -124,6 +124,10 @@ export default function CityPortfolioClient() {
     forward: 0,
     strafe: 0,
     turn: 0,
+    lookDeltaX: 0,
+    lookDeltaY: 0,
+    lookRateX: 0,
+    lookRateY: 0,
     jump: false,
     fire: false,
   });
@@ -531,7 +535,7 @@ export default function CityPortfolioClient() {
   }
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#93D5FA]">
+    <div className="fixed inset-0 h-[100dvh] w-screen overflow-hidden overscroll-none touch-none select-none bg-[#93D5FA]">
       <CityCanvas
         cv={cv}
         language={language}
@@ -733,58 +737,99 @@ export default function CityPortfolioClient() {
                 : "Walk through my interactive 3D city & nature park in first person across 6 zones: Bio Café (Bio), Career Bistro (Experience), Tech Hub (3 live apps), Academy (19 Certificates), Contact Studio, and the Arch Bridge, Lake & Overlook Hills."}
             </p>
 
-            <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-slate-700 bg-slate-950/70 p-3.5 text-xs font-mono text-slate-300">
-              <div>
-                <span className="text-cyan-400 font-bold">WASD / ↑↓←→</span> —{" "}
-                {isEs ? "Caminar" : "Walk"}
+            {isMobileLite ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-xl border border-slate-700 bg-slate-950/70 p-3.5 text-xs font-mono text-slate-300">
+                <div>
+                  <span className="text-cyan-400 font-bold">
+                    {isEs ? "Pad Izquierdo" : "Left Look Pad"}
+                  </span>{" "}
+                  — {isEs ? "Enfocar y girar cámara" : "Aim & turn camera"}
+                </div>
+                <div>
+                  <span className="text-cyan-400 font-bold">
+                    {isEs ? "Botones Derechos" : "Right Controls"}
+                  </span>{" "}
+                  — {isEs ? "Avanzar, Retroceder, Saltar y Bug Hunt" : "Forward, Back, Jump & Bug Hunt"}
+                </div>
+                <div>
+                  <span className="text-cyan-400 font-bold">
+                    {isEs ? "Tocar / Minimapa" : "Tap / Minimap"}
+                  </span>{" "}
+                  — {isEs ? "Abrir stands y salto rápido" : "Open stands & fast-travel"}
+                </div>
               </div>
-              <div>
-                <span className="text-cyan-400 font-bold">
-                  {isEs ? "F / Clic FPS" : "F / FPS Click"}
-                </span>{" "}
-                — {isEs ? "Bug Hunt (Disparo)" : "Bug Hunt (Fire)"}
+            ) : (
+              <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-slate-700 bg-slate-950/70 p-3.5 text-xs font-mono text-slate-300">
+                <div>
+                  <span className="text-cyan-400 font-bold">WASD / ↑↓←→</span> —{" "}
+                  {isEs ? "Caminar" : "Walk"}
+                </div>
+                <div>
+                  <span className="text-cyan-400 font-bold">
+                    {isEs ? "F / Clic FPS" : "F / FPS Click"}
+                  </span>{" "}
+                  — {isEs ? "Bug Hunt (Disparo)" : "Bug Hunt (Fire)"}
+                </div>
+                <div>
+                  <span className="text-cyan-400 font-bold">E / Clic</span> —{" "}
+                  {isEs ? "Abrir / Interactuar" : "Open / Interact"}
+                </div>
+                <div>
+                  <span className="text-cyan-400 font-bold">1–6 / T</span> —{" "}
+                  {isEs ? "Zonas / Día-Noche" : "Zones / Day-Night"}
+                </div>
               </div>
-              <div>
-                <span className="text-cyan-400 font-bold">E / Clic</span> —{" "}
-                {isEs ? "Abrir / Interactuar" : "Open / Interact"}
-              </div>
-              <div>
-                <span className="text-cyan-400 font-bold">1–6 / T</span> —{" "}
-                {isEs ? "Zonas / Día-Noche" : "Zones / Day-Night"}
-              </div>
-            </div>
+            )}
 
             <div className="flex flex-col sm:flex-row gap-3 pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.unlock();
-                  setIsWelcomeOpen(false);
-                  handleRequestPointerLock();
-                }}
-                className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0066CC] to-[#0284C7] px-5 py-3 text-sm font-bold text-white hover:from-[#0284C7] hover:to-[#06B6D4] cursor-pointer shadow-lg border-b-4 border-[#004A99]"
-              >
-                <MousePointerClick className="h-4 w-4" />
-                <span>
-                  {isEs
-                    ? "Explorar en 1ª Persona (FPS)"
-                    : "Explore First-Person (FPS)"}
-                </span>
-              </button>
+              {isMobileLite ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.unlock();
+                    setIsWelcomeOpen(false);
+                  }}
+                  className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0066CC] to-[#0284C7] px-5 py-3 text-sm font-bold text-white hover:from-[#0284C7] hover:to-[#06B6D4] cursor-pointer shadow-lg border-b-4 border-[#004A99]"
+                >
+                  <Compass className="h-4 w-4" />
+                  <span>
+                    {isEs ? "Entrar con Controles Táctiles" : "Enter with Touch Controls"}
+                  </span>
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.unlock();
+                      setIsWelcomeOpen(false);
+                      handleRequestPointerLock();
+                    }}
+                    className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0066CC] to-[#0284C7] px-5 py-3 text-sm font-bold text-white hover:from-[#0284C7] hover:to-[#06B6D4] cursor-pointer shadow-lg border-b-4 border-[#004A99]"
+                  >
+                    <MousePointerClick className="h-4 w-4" />
+                    <span>
+                      {isEs
+                        ? "Explorar en 1ª Persona (FPS)"
+                        : "Explore First-Person (FPS)"}
+                    </span>
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.unlock();
-                  setIsWelcomeOpen(false);
-                }}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border-2 border-slate-600 border-b-4 bg-slate-800 px-4 py-3 text-sm font-semibold text-slate-100 hover:border-amber-400 cursor-pointer"
-              >
-                <Compass className="h-4 w-4 text-emerald-400" />
-                <span>
-                  {isEs ? "Modo Libre (Arrastrar / Móvil)" : "Free Mode (Drag / Touch)"}
-                </span>
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.unlock();
+                      setIsWelcomeOpen(false);
+                    }}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl border-2 border-slate-600 border-b-4 bg-slate-800 px-4 py-3 text-sm font-semibold text-slate-100 hover:border-amber-400 cursor-pointer"
+                  >
+                    <Compass className="h-4 w-4 text-emerald-400" />
+                    <span>
+                      {isEs ? "Modo Libre (Arrastrar / Móvil)" : "Free Mode (Drag / Touch)"}
+                    </span>
+                  </button>
+                </>
+              )}
             </div>
 
             <div className="flex items-center justify-between pt-1 text-xs text-slate-400">

@@ -36,6 +36,10 @@ export interface MobileDriveInput {
   forward: number;
   strafe: number;
   turn: number;
+  lookDeltaX: number;
+  lookDeltaY: number;
+  lookRateX: number;
+  lookRateY: number;
   jump: boolean;
   fire: boolean;
 }
@@ -95,6 +99,7 @@ export function FpsController({
   const bobRef = useRef(0);
   const keysRef = useRef<Record<string, boolean>>({});
   const isDraggingRef = useRef(false);
+  const dragPointerIdRef = useRef<number | null>(null);
   const lastPointerRef = useRef({ x: 0, y: 0 });
   const lastTeleportNonce = useRef(-1);
   const lastFireTimeRef = useRef(0);
@@ -203,6 +208,7 @@ export function FpsController({
     const onBlur = () => {
       keysRef.current = {};
       isDraggingRef.current = false;
+      dragPointerIdRef.current = null;
     };
 
     const onPointerDown = (e: PointerEvent) => {
@@ -212,6 +218,8 @@ export function FpsController({
         triggerFire();
         return;
       }
+      if (e.target !== dom || dragPointerIdRef.current !== null) return;
+      dragPointerIdRef.current = e.pointerId;
       isDraggingRef.current = true;
       lastPointerRef.current = { x: e.clientX, y: e.clientY };
     };
@@ -224,7 +232,7 @@ export function FpsController({
       if (document.pointerLockElement === dom) {
         dx = e.movementX;
         dy = e.movementY;
-      } else if (isDraggingRef.current) {
+      } else if (isDraggingRef.current && e.pointerId === dragPointerIdRef.current) {
         dx = e.clientX - lastPointerRef.current.x;
         dy = e.clientY - lastPointerRef.current.y;
         lastPointerRef.current = { x: e.clientX, y: e.clientY };
@@ -244,8 +252,11 @@ export function FpsController({
       );
     };
 
-    const onPointerUp = () => {
-      isDraggingRef.current = false;
+    const onPointerUp = (e: PointerEvent) => {
+      if (e.pointerId === dragPointerIdRef.current) {
+        isDraggingRef.current = false;
+        dragPointerIdRef.current = null;
+      }
     };
 
     const onLockChange = () => {
@@ -258,6 +269,7 @@ export function FpsController({
     dom.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
     document.addEventListener("pointerlockchange", onLockChange);
 
     return () => {
@@ -267,6 +279,7 @@ export function FpsController({
       dom.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerUp);
       document.removeEventListener("pointerlockchange", onLockChange);
     };
   }, [
@@ -285,6 +298,30 @@ export function FpsController({
     const mobile = mobileInputRef.current;
 
     if (!isModalOpen && !isWelcomeOpen) {
+      const lookDx = mobile.lookDeltaX;
+      const lookDy = mobile.lookDeltaY;
+      mobile.lookDeltaX = 0;
+      mobile.lookDeltaY = 0;
+
+      if (
+        Math.abs(lookDx) > 0.01 ||
+        Math.abs(lookDy) > 0.01 ||
+        Math.abs(mobile.lookRateX) > 0.01 ||
+        Math.abs(mobile.lookRateY) > 0.01
+      ) {
+        const yawDelta = lookDx * 0.0052 + mobile.lookRateX * 1.85 * dt;
+        const pitchDelta = lookDy * 0.0042 + mobile.lookRateY * 1.15 * dt;
+        yawRef.current -= yawDelta;
+        pitchRef.current = Math.max(
+          -0.95,
+          Math.min(0.95, pitchRef.current - pitchDelta)
+        );
+        if (Math.abs(yawDelta) > 0.003) {
+          turnDirRef.current = yawDelta < 0 ? "left" : "right";
+          turnTimerRef.current = 0.22;
+        }
+      }
+
       const qTurn =
         (keys["KeyQ"] ? 1 : 0) - (keys["KeyR"] ? 1 : 0) + mobile.turn;
       if (Math.abs(qTurn) > 0.01) {

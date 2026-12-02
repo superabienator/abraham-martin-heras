@@ -170,7 +170,7 @@ export function CityCanvas({
         canvasRef.current = gl.domElement;
         onRendererReady?.({ gl, scene, camera });
       }}
-      className="h-full w-full block cursor-crosshair"
+      className="h-full w-full block cursor-crosshair touch-none"
     >
       <SceneErrorBoundary>
         <Suspense fallback={<SceneFallbackFloor />}>

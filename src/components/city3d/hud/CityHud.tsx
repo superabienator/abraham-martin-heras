@@ -4,10 +4,9 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowDown,
-  ArrowLeft,
-  ArrowRight,
   ArrowUp,
   Bug,
+  ChevronsUp,
   Compass,
   Crosshair,
   Download,
@@ -19,6 +18,7 @@ import {
   LogOut,
   Moon,
   MousePointerClick,
+  Move,
   Pause,
   Play,
   RotateCcw,
@@ -29,6 +29,7 @@ import {
   VolumeX,
   Wand2,
 } from "lucide-react";
+import { soundEngine } from "../audio/SoundEngine";
 import {
   BUG_SPAWNS,
   CITY_HOTSPOTS,
@@ -150,6 +151,15 @@ export function CityHud({
   const handRef = useRef<HTMLDivElement | null>(null);
   const coordsLabelRef = useRef<HTMLSpanElement | null>(null);
   const lastRecoilTimeRef = useRef(0);
+  const lookPadRef = useRef<HTMLDivElement | null>(null);
+  const lookNubRef = useRef<HTMLDivElement | null>(null);
+  const lookPointerIdRef = useRef<number | null>(null);
+  const lookLastPosRef = useRef({ x: 0, y: 0 });
+  const movePointerIdsRef = useRef<{ fwd: number | null; bwd: number | null }>({
+    fwd: null,
+    bwd: null,
+  });
+  const [isLookActive, setIsLookActive] = useState(false);
   const [clockOpen, setClockOpen] = useState(false);
 
   const isEs = language === "es";
@@ -299,6 +309,120 @@ export function CityHud({
     Object.assign(mobileInputRef.current, patch);
   };
 
+  useEffect(() => {
+    if (!isModalOpen && !isWelcomeOpen) return;
+    lookPointerIdRef.current = null;
+    movePointerIdsRef.current = { fwd: null, bwd: null };
+    Object.assign(mobileInputRef.current, {
+      forward: 0,
+      turn: 0,
+      lookDeltaX: 0,
+      lookDeltaY: 0,
+      lookRateX: 0,
+      lookRateY: 0,
+    });
+    if (lookNubRef.current) {
+      lookNubRef.current.style.transform = "translate3d(0px, 0px, 0)";
+    }
+  }, [isModalOpen, isWelcomeOpen, mobileInputRef]);
+
+  useEffect(() => {
+    const mobileInput = mobileInputRef.current;
+    return () => {
+      Object.assign(mobileInput, {
+        forward: 0,
+        turn: 0,
+        lookDeltaX: 0,
+        lookDeltaY: 0,
+        lookRateX: 0,
+        lookRateY: 0,
+      });
+    };
+  }, [mobileInputRef]);
+
+  const updateLookPadVisualAndRate = (clientX: number, clientY: number) => {
+    const pad = lookPadRef.current;
+    if (!pad) return;
+    const rect = pad.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const maxR = Math.max(28, rect.width / 2 - 22);
+    const ox = clientX - cx;
+    const oy = clientY - cy;
+    const dist = Math.hypot(ox, oy);
+    const clamped = dist > maxR ? maxR / dist : 1;
+    const nx = ox * clamped;
+    const ny = oy * clamped;
+
+    if (lookNubRef.current) {
+      lookNubRef.current.style.transform = `translate3d(${nx.toFixed(1)}px, ${ny.toFixed(1)}px, 0)`;
+    }
+
+    const normDist = Math.min(1, dist / maxR);
+    if (normDist > 0.72) {
+      const edgeFactor = (normDist - 0.72) / 0.28;
+      const ux = ox / (dist || 1);
+      const uy = oy / (dist || 1);
+      setDrive({
+        lookRateX: ux * edgeFactor,
+        lookRateY: uy * edgeFactor * 0.75,
+      });
+    } else {
+      setDrive({ lookRateX: 0, lookRateY: 0 });
+    }
+  };
+
+  const resetLookPad = () => {
+    lookPointerIdRef.current = null;
+    setIsLookActive(false);
+    setDrive({ lookRateX: 0, lookRateY: 0 });
+    if (lookNubRef.current) {
+      lookNubRef.current.style.transform = "translate3d(0px, 0px, 0)";
+    }
+  };
+
+  const handleLookPadPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    e.preventDefault();
+    soundEngine.unlock();
+    if (lookPointerIdRef.current !== null) return;
+    lookPointerIdRef.current = e.pointerId;
+    lookLastPosRef.current = { x: e.clientX, y: e.clientY };
+    setIsLookActive(true);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore capture failure on synthetic events
+    }
+    updateLookPadVisualAndRate(e.clientX, e.clientY);
+  };
+
+  const handleLookPadPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (lookPointerIdRef.current !== e.pointerId) return;
+    e.stopPropagation();
+    const dx = e.clientX - lookLastPosRef.current.x;
+    const dy = e.clientY - lookLastPosRef.current.y;
+    lookLastPosRef.current = { x: e.clientX, y: e.clientY };
+    setDrive({
+      lookDeltaX: mobileInputRef.current.lookDeltaX + dx,
+      lookDeltaY: mobileInputRef.current.lookDeltaY + dy,
+    });
+    updateLookPadVisualAndRate(e.clientX, e.clientY);
+  };
+
+  const handleLookPadPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (lookPointerIdRef.current !== e.pointerId) return;
+    e.stopPropagation();
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore release failure
+    }
+    resetLookPad();
+  };
+
   const activeZoneMeta = ZONE_TELEPORTS[activeZone];
   const allBugsFixed = bugsFixedCount >= bugsTotalCount;
   const h = ((timeOfDay % 24) + 24) % 24;
@@ -311,7 +435,11 @@ export function CityHud({
       : "none";
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between select-none">
+    <div
+      className={`pointer-events-none fixed inset-0 z-20 flex flex-col justify-between select-none ${
+        isMobileLite ? "touch-none" : ""
+      }`}
+    >
       {/* SINGLE-ROW DIORAMA TOP BAR */}
       <header className="pointer-events-auto relative flex flex-nowrap items-center justify-between gap-2 border-b-4 border-[#005EB8] bg-slate-900/92 px-3 py-1.5 text-xs text-slate-100 shadow-lg backdrop-blur-md">
         <div className="flex items-center gap-2 min-w-0 max-w-[170px] xl:max-w-[230px]">
@@ -598,82 +726,182 @@ export function CityHud({
           {interactionToast && (
             <div
               data-testid="interaction-toast"
-              className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full border border-amber-400/60 bg-slate-950/90 px-4 py-1.5 font-mono text-xs font-semibold text-amber-200 shadow-lg backdrop-blur"
+              className="pointer-events-none absolute bottom-40 md:bottom-4 left-1/2 -translate-x-1/2 rounded-full border border-amber-400/60 bg-slate-950/90 px-4 py-1.5 font-mono text-xs font-semibold text-amber-200 shadow-lg backdrop-blur"
             >
               {interactionToast}
             </div>
           )}
 
-          {/* Mobile Virtual Touch Pad + Fire Bug Button */}
-          <div className="pointer-events-auto md:hidden absolute bottom-3 left-3 flex items-end gap-2">
-            <div className="flex flex-col items-center gap-1 rounded-2xl border border-slate-700/80 bg-slate-950/75 p-2 backdrop-blur-md">
-              <button
-                type="button"
-                onPointerDown={() => setDrive({ forward: 1 })}
-                onPointerUp={() => setDrive({ forward: 0 })}
-                onPointerLeave={() => setDrive({ forward: 0 })}
-                className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-800 text-white active:bg-cyan-600"
-                aria-label="Forward"
+          {/* Mobile Ergonomic Controls: Left Translucent Mouse/Look Pad + Right Forward/Backward/Jump/Fire */}
+          {isMobileLite && (
+            <>
+              <div
+                ref={lookPadRef}
+                data-testid="mobile-look-pad"
+                onPointerDown={handleLookPadPointerDown}
+                onPointerMove={handleLookPadPointerMove}
+                onPointerUp={handleLookPadPointerUp}
+                onPointerCancel={handleLookPadPointerUp}
+                onLostPointerCapture={handleLookPadPointerUp}
+                className={`pointer-events-auto absolute bottom-3 left-3 flex h-32 w-32 items-center justify-center rounded-full border touch-none select-none backdrop-blur-sm transition-colors ${
+                  isLookActive
+                    ? "border-cyan-300/65 bg-slate-950/42 shadow-[0_0_24px_rgba(34,211,238,0.22)]"
+                    : "border-white/25 bg-slate-950/28 shadow-[0_6px_24px_rgba(0,0,0,0.22)]"
+                }`}
+                aria-label={isEs ? "Pad táctil para enfocar cámara" : "Touch pad to look and aim"}
               >
-                <ArrowUp className="h-5 w-5" />
-              </button>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onPointerDown={() => setDrive({ turn: 1 })}
-                  onPointerUp={() => setDrive({ turn: 0 })}
-                  onPointerLeave={() => setDrive({ turn: 0 })}
-                  className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-800 text-white active:bg-cyan-600"
-                  aria-label="Turn Left"
+                <div className="pointer-events-none absolute inset-x-4 h-px bg-white/12" />
+                <div className="pointer-events-none absolute inset-y-4 w-px bg-white/12" />
+                <span className="pointer-events-none absolute top-2 font-mono text-[9px] font-bold tracking-wider text-white/55">
+                  {isEs ? "MIRAR" : "LOOK"}
+                </span>
+                <div
+                  ref={lookNubRef}
+                  className="pointer-events-none flex h-11 w-11 items-center justify-center rounded-full border border-cyan-300/65 bg-cyan-400/25 text-cyan-100 shadow-[0_0_16px_rgba(34,211,238,0.25)] transition-transform duration-75 will-change-transform"
                 >
-                  <ArrowLeft className="h-5 w-5" />
-                </button>
-                <button
-                  type="button"
-                  onPointerDown={() => setDrive({ forward: -1 })}
-                  onPointerUp={() => setDrive({ forward: 0 })}
-                  onPointerLeave={() => setDrive({ forward: 0 })}
-                  className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-800 text-white active:bg-cyan-600"
-                  aria-label="Backward"
-                >
-                  <ArrowDown className="h-5 w-5" />
-                </button>
-                <button
-                  type="button"
-                  onPointerDown={() => setDrive({ turn: -1 })}
-                  onPointerUp={() => setDrive({ turn: 0 })}
-                  onPointerLeave={() => setDrive({ turn: 0 })}
-                  className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-800 text-white active:bg-cyan-600"
-                  aria-label="Turn Right"
-                >
-                  <ArrowRight className="h-5 w-5" />
-                </button>
+                  <Move className="h-4 w-4 opacity-85" />
+                </div>
               </div>
-            </div>
 
-            <div className="flex flex-col gap-1.5">
-              <button
-                type="button"
-                onPointerDown={() => setDrive({ fire: true })}
-                className="inline-flex items-center gap-1 rounded-xl border border-cyan-400/70 bg-cyan-600/90 px-3 py-2 font-mono text-[11px] font-bold text-slate-950 backdrop-blur-md active:bg-cyan-400"
+              <div
+                data-testid="mobile-action-pad"
+                className="pointer-events-auto absolute bottom-3 right-3 flex items-end gap-2.5 touch-none select-none"
               >
-                <Crosshair className="h-3.5 w-3.5" />
-                <span>Fix Bug</span>
-              </button>
-              <button
-                type="button"
-                onPointerDown={() => setDrive({ jump: true })}
-                className="rounded-xl border border-slate-700/80 bg-slate-950/75 px-3 py-2 font-mono text-[11px] font-bold text-cyan-300 backdrop-blur-md active:bg-cyan-600 active:text-slate-950"
-              >
-                {isEs ? "Saltar" : "Jump"}
-              </button>
-            </div>
-          </div>
+                <div className="flex flex-col gap-2">
+                  <button
+                    type="button"
+                    data-testid="mobile-fire-btn"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      soundEngine.unlock();
+                      setDrive({ fire: true });
+                    }}
+                    className="flex h-12 w-12 flex-col items-center justify-center rounded-full border border-cyan-300/55 bg-cyan-500/30 text-white backdrop-blur-sm transition-transform active:scale-95 active:bg-cyan-400/60"
+                    aria-label={isEs ? "Disparar Bug Hunt" : "Fire Bug Hunt"}
+                  >
+                    <Crosshair className="h-4 w-4" />
+                    <span className="font-mono text-[8px] font-bold leading-none mt-0.5">
+                      BUG
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="mobile-jump-btn"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      soundEngine.unlock();
+                      setDrive({ jump: true });
+                    }}
+                    className="flex h-12 w-12 flex-col items-center justify-center rounded-full border border-white/30 bg-slate-950/35 text-cyan-100 backdrop-blur-sm transition-transform active:scale-95 active:bg-cyan-500/45"
+                    aria-label={isEs ? "Saltar" : "Jump"}
+                  >
+                    <ChevronsUp className="h-4 w-4" />
+                    <span className="font-mono text-[8px] font-bold leading-none mt-0.5">
+                      {isEs ? "SALTO" : "JUMP"}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  <button
+                    type="button"
+                    data-testid="mobile-forward-btn"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      soundEngine.unlock();
+                      movePointerIdsRef.current.fwd = e.pointerId;
+                      try {
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                      } catch {
+                        // Ignore synthetic pointer capture error
+                      }
+                      setDrive({ forward: 1 });
+                    }}
+                    onPointerUp={(e) => {
+                      if (movePointerIdsRef.current.fwd === e.pointerId) {
+                        movePointerIdsRef.current.fwd = null;
+                        setDrive({
+                          forward: movePointerIdsRef.current.bwd !== null ? -1 : 0,
+                        });
+                      }
+                    }}
+                    onPointerCancel={(e) => {
+                      if (movePointerIdsRef.current.fwd === e.pointerId) {
+                        movePointerIdsRef.current.fwd = null;
+                        setDrive({
+                          forward: movePointerIdsRef.current.bwd !== null ? -1 : 0,
+                        });
+                      }
+                    }}
+                    onLostPointerCapture={(e) => {
+                      if (movePointerIdsRef.current.fwd === e.pointerId) {
+                        movePointerIdsRef.current.fwd = null;
+                        setDrive({
+                          forward: movePointerIdsRef.current.bwd !== null ? -1 : 0,
+                        });
+                      }
+                    }}
+                    className="flex h-14 w-14 flex-col items-center justify-center rounded-2xl border border-white/30 bg-slate-950/35 text-white backdrop-blur-sm transition-transform active:scale-95 active:bg-cyan-500/45"
+                    aria-label={isEs ? "Avanzar" : "Move Forward"}
+                  >
+                    <ArrowUp className="h-6 w-6" />
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="mobile-backward-btn"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      soundEngine.unlock();
+                      movePointerIdsRef.current.bwd = e.pointerId;
+                      try {
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                      } catch {
+                        // Ignore synthetic pointer capture error
+                      }
+                      setDrive({ forward: -1 });
+                    }}
+                    onPointerUp={(e) => {
+                      if (movePointerIdsRef.current.bwd === e.pointerId) {
+                        movePointerIdsRef.current.bwd = null;
+                        setDrive({
+                          forward: movePointerIdsRef.current.fwd !== null ? 1 : 0,
+                        });
+                      }
+                    }}
+                    onPointerCancel={(e) => {
+                      if (movePointerIdsRef.current.bwd === e.pointerId) {
+                        movePointerIdsRef.current.bwd = null;
+                        setDrive({
+                          forward: movePointerIdsRef.current.fwd !== null ? 1 : 0,
+                        });
+                      }
+                    }}
+                    onLostPointerCapture={(e) => {
+                      if (movePointerIdsRef.current.bwd === e.pointerId) {
+                        movePointerIdsRef.current.bwd = null;
+                        setDrive({
+                          forward: movePointerIdsRef.current.fwd !== null ? 1 : 0,
+                        });
+                      }
+                    }}
+                    className="flex h-14 w-14 flex-col items-center justify-center rounded-2xl border border-white/30 bg-slate-950/35 text-white backdrop-blur-sm transition-transform active:scale-95 active:bg-cyan-500/45"
+                    aria-label={isEs ? "Retroceder" : "Move Backward"}
+                  >
+                    <ArrowDown className="h-6 w-6" />
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
         </div>
       )}
 
-      {/* FIRST-PERSON AVATAR HAND HOLDING LAPTOP (hidden during aerial audit views) */}
-      {!isModalOpen && !hideHandOverlay && (
+      {/* FIRST-PERSON AVATAR HAND HOLDING LAPTOP (hidden on mobile & aerial audit views) */}
+      {!isModalOpen && !hideHandOverlay && !isMobileLite && (
         <div
           ref={handRef}
           className="pointer-events-none fixed bottom-20 sm:bottom-24 right-0 z-10 w-44 sm:w-64 md:w-72 transition-transform duration-100 will-change-transform"
@@ -691,7 +919,7 @@ export function CityHud({
       )}
 
       {/* FIRST-PERSON EXPLORATION STATUS BAR */}
-      <footer className="pointer-events-auto relative z-20 border-t-4 border-[#0066CC] bg-gradient-to-b from-slate-800 via-slate-900 to-slate-950 px-3 py-2 text-slate-100 shadow-[0_-10px_30px_rgba(0,0,0,0.6)]">
+      <footer className="pointer-events-auto relative z-20 border-t-4 border-[#0066CC] bg-gradient-to-b from-slate-800 via-slate-900 to-slate-950 px-2 py-1.5 sm:px-3 sm:py-2 text-slate-100 shadow-[0_-10px_30px_rgba(0,0,0,0.6)]">
         <div className="mx-auto grid max-w-6xl grid-cols-12 items-center gap-2 sm:gap-4">
           <div className="col-span-4 sm:col-span-4 flex items-center gap-2.5">
             <canvas
@@ -704,7 +932,7 @@ export function CityHud({
                   ? "Minimapa interactivo (Ciudad + Lago): haz clic para teletransportarte"
                   : "Interactive minimap (City + Lake): click any zone to fast-travel"
               }
-              className="h-14 w-24 sm:h-16 sm:w-28 rounded-lg border-2 border-cyan-500/50 bg-slate-950 cursor-pointer shrink-0 shadow-inner"
+              className="h-11 w-20 sm:h-16 sm:w-28 rounded-lg border-2 border-cyan-500/50 bg-slate-950 cursor-pointer shrink-0 shadow-inner"
             />
             <div className="hidden sm:flex flex-col gap-0.5 min-w-0">
               <div className="flex items-center gap-1 font-mono text-[11px] font-bold text-cyan-300">
@@ -726,7 +954,7 @@ export function CityHud({
           <div className="col-span-4 sm:col-span-4 flex items-center justify-center gap-3">
             <div className="relative flex flex-col items-center">
               <div
-                className={`h-14 w-14 sm:h-18 sm:w-18 overflow-hidden rounded-xl border-2 bg-slate-900 shadow-lg transition-colors ${
+                className={`h-11 w-11 sm:h-18 sm:w-18 overflow-hidden rounded-xl border-2 bg-slate-900 shadow-lg transition-colors ${
                   faceState === "interact"
                     ? "border-cyan-400 shadow-[0_0_16px_rgba(34,211,238,0.45)]"
                     : "border-slate-500"
